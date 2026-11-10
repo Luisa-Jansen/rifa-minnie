@@ -90,7 +90,6 @@ export async function reservaDetalhe(env, participante) {
     status: participante.status,                       // aguardando | pago | cancelado
     valor_total: participante.valor_total,
     created_at: participante.created_at,
-    pix_copiado_at: participante.pix_copiado_at || null,
     paid_at: participante.paid_at || null,
     numeros: (results || []).map((r) => ({ numero: r.numero, status: r.status })),
     pix: {
@@ -124,7 +123,6 @@ export async function computeStats(env) {
     `SELECT
        SUM(status='disponivel')  AS disponiveis,
        SUM(status='reservado')   AS reservados,
-       SUM(status='pix_copiado') AS pix_copiado,
        SUM(status='pago')        AS pagos,
        COUNT(*)                  AS total
      FROM numeros`
@@ -134,21 +132,19 @@ export async function computeStats(env) {
   ).first();
   const disponiveis = Number(row?.disponiveis || 0);
   const reservados = Number(row?.reservados || 0);
-  const pix_copiado = Number(row?.pix_copiado || 0);
   const pagos = Number(row?.pagos || 0);
   const total = Number(row?.total || 0);
-  const pendentes = reservados + pix_copiado;   // tudo que ainda não foi confirmado
+  const pendentes = reservados;   // tudo que ainda não foi confirmado
   return {
     total,
     disponiveis,
     reservados,
-    pix_copiado,
     pagos,
     pendentes,
     participantes: Number(p?.n || 0),
     valor_numero: valor,
     arrecadado: pagos * valor,         // só pagamentos confirmados
-    pendente: pendentes * valor,       // reservas/Pix informado (não contam como arrecadado)
+    pendente: pendentes * valor,       // reservas (não contam como arrecadado)
   };
 }
 

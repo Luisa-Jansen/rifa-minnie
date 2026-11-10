@@ -140,11 +140,10 @@
     <div class="legenda">
       <span><i class="dot d-disp"></i> Disponível</span>
       <span><i class="dot d-res"></i> Reservado</span>
-      <span><i class="dot d-pix"></i> Pix informado</span>
       <span><i class="dot d-pago"></i> Pago</span>
     </div>
     <div id="grade-numeros" class="grade" aria-live="polite"></div>
-    <p class="nota">Toque nos números disponíveis (verdes) para selecioná-los. <strong>Pix informado</strong> (azul) significa que a pessoa copiou o Pix e aguarda a confirmação da administradora.</p>
+    <p class="nota">Toque nos números disponíveis (verdes) para selecioná-los. Os números <strong>reservados</strong> (amarelos) aguardam a confirmação do pagamento pela administradora.</p>
     <div class="grade-acoes">
       <button id="btn-consultar" class="btn btn-sec" type="button">Consultar minha reserva</button>
     </div>
@@ -262,10 +261,8 @@
 
         <div id="mr-acoes-pix" class="mr-acoes-pix">
           <button type="button" id="mr-copiar-pix" class="btn btn-primary btn-block">Copiar código Pix</button>
-          <button type="button" id="mr-ja-copiei" class="btn btn-sec btn-block">Já copiei o Pix</button>
         </div>
 
-        <p id="mr-aviso-copia" class="ok oculto">Pix informado! Seu número está identificado (em azul) e aguardando a confirmação do pagamento. Copiar o Pix <strong>não confirma</strong> o pagamento — a administradora confirma após receber.</p>
         <p id="mr-aviso-pago" class="ok oculto">Pagamento confirmado pela administradora. Obrigada por ajudar a Minnie! 💗</p>
 
         <a id="mr-whatsapp" class="btn btn-whats btn-block oculto" target="_blank" rel="noopener noreferrer">

@@ -30,12 +30,10 @@ export async function onRequestPost({ request, env }) {
         env.DB.prepare(`UPDATE numeros SET status='pago', paid_at=${agora} WHERE participante_id=? AND status<>'disponivel'`).bind(id),
       ]);
     } else if (status === "aguardando") {
-      // Volta para pendente. Se o participante já tinha informado o Pix,
-      // os números voltam a 'pix_copiado' (azul); senão, 'reservado' (amarelo).
-      const voltarPara = p.pix_copiado_at ? "pix_copiado" : "reservado";
+      // Volta para pendente: os números voltam a 'reservado' (amarelo).
       await env.DB.batch([
         env.DB.prepare(`UPDATE participantes SET status='aguardando', paid_at=NULL, updated_at=${agora} WHERE id=?`).bind(id),
-        env.DB.prepare(`UPDATE numeros SET status=?, paid_at=NULL WHERE participante_id=? AND status<>'disponivel'`).bind(voltarPara, id),
+        env.DB.prepare(`UPDATE numeros SET status='reservado', paid_at=NULL WHERE participante_id=? AND status<>'disponivel'`).bind(id),
       ]);
     } else {
       // cancelado — números permanecem bloqueados até liberação autorizada.

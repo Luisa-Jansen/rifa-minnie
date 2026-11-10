@@ -143,7 +143,6 @@ function renderGrade() {
       // para o dono reabrir a própria reserva (com verificação).
       b.classList.add("ocupado");
       b.title = n.status === "pago" ? "Número pago — clique para consultar sua reserva"
-        : n.status === "pix_copiado" ? "Pix informado — clique para consultar sua reserva"
         : "Número reservado — clique para consultar sua reserva";
       b.addEventListener("click", () => abrirReservaDoNumero(n.numero));
     }
@@ -170,9 +169,7 @@ function renderSelecao() {
 function renderStats(s) {
   if (!s) return;
   $("#st-pagos").textContent = s.pagos;
-  // "Reservados" no público reúne tudo que ainda não foi confirmado
-  // (reservado + Pix informado), para os contadores somarem o total.
-  $("#st-reservados").textContent = (s.reservados || 0) + (s.pix_copiado || 0);
+  $("#st-reservados").textContent = s.reservados || 0;
   $("#st-disponiveis").textContent = s.disponiveis;
   $("#st-arrecadado").textContent = brl(s.arrecadado);
   const pct = s.total ? Math.round((s.pagos / s.total) * 100) : 0;
@@ -257,7 +254,6 @@ async function enviarReserva(e) {
 function statusReserva(r) {
   if (r.status === "pago") return { txt: "Pagamento confirmado ✓", badge: "pago" };
   if (r.status === "cancelado") return { txt: "Reserva cancelada", badge: "cancelado" };
-  if (r.pix_copiado_at) return { txt: "Pix informado — aguardando confirmação", badge: "pix" };
   return { txt: "Reservado — aguardando pagamento", badge: "aguardando" };
 }
 
@@ -316,7 +312,6 @@ function renderMinhaReserva(reserva, { novo = false } = {}) {
   const aguardando = reserva.status === "aguardando";
   $("#mr-acoes-pix").classList.toggle("oculto", !(aguardando && temPix));
   // Avisos de estado
-  $("#mr-aviso-copia").classList.toggle("oculto", !(reserva.pix_copiado_at && reserva.status !== "pago"));
   $("#mr-aviso-pago").classList.toggle("oculto", reserva.status !== "pago");
 
   // Botão "Enviar comprovante pelo WhatsApp" (some se não houver número configurado
@@ -327,18 +322,10 @@ function renderMinhaReserva(reserva, { novo = false } = {}) {
   else { wa.classList.add("oculto"); wa.removeAttribute("href"); }
 }
 
-async function marcarPixCopiado({ copiar: fazerCopia } = {}) {
+async function copiarPixDaReserva() {
   if (!MINHA) return;
-  if (fazerCopia) {
-    const ok = await copiar(pixParaCopiar(MINHA.pix));
-    if (!ok) { toast("Não foi possível copiar. Copie a chave manualmente."); }
-  }
-  try {
-    const { reserva } = await API.pixCopiado({ telefone: MINHA.telefone, codigo: MINHA.codigo });
-    renderMinhaReserva(reserva);
-    toast(fazerCopia ? "Chave Pix copiada com sucesso!" : "Tudo certo! Pix informado.");
-    await carregarGrade();   // o número muda de cor na grade pública
-  } catch (e) { toast(e.message); }
+  const ok = await copiar(pixParaCopiar(MINHA.pix));
+  toast(ok ? "Chave Pix copiada com sucesso!" : "Não foi possível copiar. Copie a chave manualmente.");
 }
 
 async function atualizarMinhaReserva() {
@@ -449,7 +436,7 @@ async function carregarDashboard() {
     const { stats } = await API.dashboard();
     const cards = [
       ["Total", stats.total], ["Disponíveis", stats.disponiveis],
-      ["Reservados", stats.reservados], ["Pix informado", stats.pix_copiado ?? 0],
+      ["Reservados", stats.reservados],
       ["Pagos", stats.pagos], ["Participantes", stats.participantes],
       ["Recebido", brl(stats.arrecadado)], ["Pendente", brl(stats.pendente)],
       ["Valor/número", brl(stats.valor_numero)],
@@ -540,23 +527,19 @@ function renderParticipantes() {
         ? `<button class="btn btn-sec btn-sm" data-acao="pago" data-id="${p.id}">Confirmar pagamento</button>`
         : `<button class="btn btn-primary btn-sm" data-acao="pago" data-id="${p.id}">Confirmar pagamento</button>
            <button class="btn btn-sec btn-sm" data-acao="cancelar" data-id="${p.id}">Cancelar</button>`;
-    const pixBadge = (p.pix_copiado_at && st === "aguardando")
-      ? `<span class="badge badge-pix">Pix informado</span>` : "";
     const codigoLinha = p.codigo
       ? `<div class="part-codigo">Código: <strong>${esc(p.codigo)}</strong></div>` : "";
     const reservadoEm = dataHoraBR(p.created_at);
-    const pixEm = dataHoraBR(p.pix_copiado_at);
     const pagoEm = dataHoraBR(p.paid_at);
     const datasLinha = [
       reservadoEm ? `Reservado em <strong>${esc(reservadoEm)}</strong>` : "",
-      (pixEm && st === "aguardando") ? `Pix informado em <strong>${esc(pixEm)}</strong>` : "",
       (pagoEm && st === "pago") ? `Pago em <strong>${esc(pagoEm)}</strong>` : "",
     ].filter(Boolean).join(" · ");
     const datasBloco = datasLinha ? `<div class="part-datas">${datasLinha}</div>` : "";
     return `<div class="part-card">
       <div class="part-head">
         <div><div class="part-nome">${esc(p.nome)}</div><div class="part-tel">${esc(p.telefone)}</div></div>
-        <div class="part-badges"><span class="badge badge-${st}">${st}</span>${pixBadge}</div>
+        <div class="part-badges"><span class="badge badge-${st}">${st}</span></div>
       </div>
       <div class="part-nums"><strong>${(p.numeros || []).length}</strong> número(s): ${esc(nums)} · <strong>${brl(p.valor_total)}</strong></div>
       ${datasBloco}
@@ -821,8 +804,7 @@ function ligarEventos() {
   // Consultar / Minha reserva
   $("#btn-consultar").addEventListener("click", () => abrirConsultar());
   $("#form-consultar").addEventListener("submit", enviarConsultar);
-  $("#mr-copiar-pix").addEventListener("click", () => marcarPixCopiado({ copiar: true }));
-  $("#mr-ja-copiei").addEventListener("click", () => marcarPixCopiado({ copiar: false }));
+  $("#mr-copiar-pix").addEventListener("click", copiarPixDaReserva);
   $("#mr-atualizar").addEventListener("click", atualizarMinhaReserva);
   $("#mr-consultar-outra").addEventListener("click", () => abrirConsultar());
   $("#mr-copiar-codigo").addEventListener("click", async () => {

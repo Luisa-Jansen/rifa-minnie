@@ -5,10 +5,9 @@
 -- Regras de integridade:
 --  • Existem exatamente 100 números (01..100), criados no seed.
 --  • Um número só pode pertencer a UM participante por vez.
---  • Status do número: 'disponivel' | 'reservado' | 'pix_copiado' | 'pago'.
+--  • Status do número: 'disponivel' | 'reservado' | 'pago'.
 --      - disponivel  : livre para seleção
 --      - reservado   : vinculado a um participante, aguardando pagamento
---      - pix_copiado : participante copiou o Pix / pagamento em confirmação
 --      - pago        : pagamento confirmado pela administradora
 --  • A liberação de um número atribuído exige autorização administrativa
 --    (validada no backend) e é registrada no HISTORICO.
@@ -29,7 +28,6 @@ CREATE TABLE IF NOT EXISTS participantes (
   transacao_id   TEXT,                                   -- identificador de transação (opcional)
   observacao     TEXT,
   created_at     TEXT    NOT NULL DEFAULT (datetime('now')),
-  pix_copiado_at TEXT,                                   -- data/hora em que o participante copiou o Pix
   paid_at        TEXT,                                   -- data/hora da confirmação do pagamento
   updated_at     TEXT    NOT NULL DEFAULT (datetime('now'))
 );
@@ -41,10 +39,9 @@ CREATE INDEX IF NOT EXISTS idx_part_telefone ON participantes(telefone);
 -- ---------- NÚMEROS (01..100) ----------
 CREATE TABLE IF NOT EXISTS numeros (
   numero         INTEGER PRIMARY KEY,                  -- 1..100
-  status         TEXT    NOT NULL DEFAULT 'disponivel',-- disponivel | reservado | pix_copiado | pago
+  status         TEXT    NOT NULL DEFAULT 'disponivel',-- disponivel | reservado | pago
   participante_id INTEGER REFERENCES participantes(id) ON DELETE SET NULL,
   reserved_at    TEXT,
-  pix_copiado_at TEXT,
   paid_at        TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_num_status ON numeros(status);
