@@ -5,7 +5,11 @@
 -- Regras de integridade:
 --  • Existem exatamente 100 números (01..100), criados no seed.
 --  • Um número só pode pertencer a UM participante por vez.
---  • Status do número: 'disponivel' | 'reservado' | 'pago'.
+--  • Status do número: 'disponivel' | 'reservado' | 'pix_copiado' | 'pago'.
+--      - disponivel  : livre para seleção
+--      - reservado   : vinculado a um participante, aguardando pagamento
+--      - pix_copiado : participante copiou o Pix / pagamento em confirmação
+--      - pago        : pagamento confirmado pela administradora
 --  • A liberação de um número atribuído exige autorização administrativa
 --    (validada no backend) e é registrada no HISTORICO.
 -- ============================================================
@@ -15,27 +19,32 @@
 -- O status de pagamento vive aqui e é a "fonte da verdade"; os números
 -- espelham esse status para leitura rápida da grade pública.
 CREATE TABLE IF NOT EXISTS participantes (
-  id           INTEGER PRIMARY KEY AUTOINCREMENT,
-  nome         TEXT    NOT NULL,
-  telefone     TEXT    NOT NULL,
-  status       TEXT    NOT NULL DEFAULT 'aguardando', -- aguardando | pago | cancelado
-  valor_total  REAL    NOT NULL DEFAULT 0,
-  origem       TEXT    NOT NULL DEFAULT 'admin',       -- admin | publico
-  transacao_id TEXT,                                   -- identificador de transação (opcional)
-  observacao   TEXT,
-  created_at   TEXT    NOT NULL DEFAULT (datetime('now')),
-  paid_at      TEXT,                                   -- data/hora da confirmação do pagamento
-  updated_at   TEXT    NOT NULL DEFAULT (datetime('now'))
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  nome           TEXT    NOT NULL,
+  telefone       TEXT    NOT NULL,
+  status         TEXT    NOT NULL DEFAULT 'aguardando', -- aguardando | pago | cancelado
+  valor_total    REAL    NOT NULL DEFAULT 0,
+  origem         TEXT    NOT NULL DEFAULT 'admin',       -- admin | publico
+  codigo         TEXT,                                   -- código secreto p/ o participante consultar a reserva
+  transacao_id   TEXT,                                   -- identificador de transação (opcional)
+  observacao     TEXT,
+  created_at     TEXT    NOT NULL DEFAULT (datetime('now')),
+  pix_copiado_at TEXT,                                   -- data/hora em que o participante copiou o Pix
+  paid_at        TEXT,                                   -- data/hora da confirmação do pagamento
+  updated_at     TEXT    NOT NULL DEFAULT (datetime('now'))
 );
-CREATE INDEX IF NOT EXISTS idx_part_status ON participantes(status);
-CREATE INDEX IF NOT EXISTS idx_part_nome   ON participantes(nome);
+CREATE INDEX IF NOT EXISTS idx_part_status   ON participantes(status);
+CREATE INDEX IF NOT EXISTS idx_part_nome     ON participantes(nome);
+CREATE INDEX IF NOT EXISTS idx_part_codigo   ON participantes(codigo);
+CREATE INDEX IF NOT EXISTS idx_part_telefone ON participantes(telefone);
 
 -- ---------- NÚMEROS (01..100) ----------
 CREATE TABLE IF NOT EXISTS numeros (
   numero         INTEGER PRIMARY KEY,                  -- 1..100
-  status         TEXT    NOT NULL DEFAULT 'disponivel',-- disponivel | reservado | pago
+  status         TEXT    NOT NULL DEFAULT 'disponivel',-- disponivel | reservado | pix_copiado | pago
   participante_id INTEGER REFERENCES participantes(id) ON DELETE SET NULL,
   reserved_at    TEXT,
+  pix_copiado_at TEXT,
   paid_at        TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_num_status ON numeros(status);
@@ -100,7 +109,8 @@ INSERT OR IGNORE INTO config (chave, valor) VALUES
  ('premio_descricao', ''),
  ('apresentacao', 'Estamos realizando esta rifa para ajudar a Minnie em seu tratamento contra a leishmaniose. Cada número adquirido representa uma contribuição importante para que ela tenha acesso à medicação e aos cuidados necessários.\n\nAlém de ajudar a Minnie, você ainda concorre a um ensaio fotográfico!'),
  ('foto_mini', '/img/minnie.jpg'),
- ('pix_chave', ''),
- ('pix_titular', ''),
+ ('pix_chave', 'aadarpagoiania@gmail.com'),
+ ('pix_titular', 'AADARPA - Abrigo dos Animais Refugados'),
  ('pix_qrcode', ''),
- ('pix_copiaecola', '');
+ ('pix_copiaecola', ''),
+ ('whatsapp_comprovante', '(62) 98431-6390');

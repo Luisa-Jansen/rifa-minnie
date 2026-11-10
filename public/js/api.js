@@ -23,6 +23,8 @@ export const API = {
   grade: () => req("GET", "/api/grade"),
   config: () => req("GET", "/api/config"),
   reservar: (dados) => req("POST", "/api/reservar", dados),
+  consultarReserva: (dados) => req("POST", "/api/reserva/consultar", dados),
+  pixCopiado: (dados) => req("POST", "/api/reserva/pix-copiado", dados),
 
   // ---- Admin (sessão) ----
   login: (senha) => req("POST", "/api/admin/login", { senha }),

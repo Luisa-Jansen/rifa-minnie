@@ -140,10 +140,14 @@
     <div class="legenda">
       <span><i class="dot d-disp"></i> Disponível</span>
       <span><i class="dot d-res"></i> Reservado</span>
+      <span><i class="dot d-pix"></i> Pix informado</span>
       <span><i class="dot d-pago"></i> Pago</span>
     </div>
     <div id="grade-numeros" class="grade" aria-live="polite"></div>
-    <p class="nota">Toque nos números disponíveis (verdes) para selecioná-los.</p>
+    <p class="nota">Toque nos números disponíveis (verdes) para selecioná-los. <strong>Pix informado</strong> (azul) significa que a pessoa copiou o Pix e aguarda a confirmação da administradora.</p>
+    <div class="grade-acoes">
+      <button id="btn-consultar" class="btn btn-sec" type="button">Consultar minha reserva</button>
+    </div>
   </section>
 
   <!-- Painel de seleção fixo (aparece ao selecionar) -->
@@ -155,6 +159,14 @@
     </div>
     <button id="btn-participar" class="btn btn-primary">Participar</button>
   </div>
+
+  <!-- Botão flutuante: pagamento via Pix (acesso rápido, público) -->
+  <button id="btn-pix-flutuante" class="pix-fab" type="button" aria-haspopup="dialog" aria-controls="modal-pix">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 3 4 11a1.4 1.4 0 0 0 0 2l8 8 8-8a1.4 1.4 0 0 0 0-2L12 3z"/><path d="M8.5 7.5 12 11l3.5-3.5M8.5 16.5 12 13l3.5 3.5"/>
+    </svg>
+    <span>Pagar com Pix</span>
+  </button>
 
   <!-- Footer com acesso administrativo discreto -->
   <footer class="rodape">
@@ -209,14 +221,115 @@
     </div>
   </div>
 
-  <!-- Modal: Sucesso da reserva pública -->
-  <div class="modal-overlay oculto" id="modal-reserva-ok">
-    <div class="modal modal-sm" role="dialog" aria-modal="true">
-      <h3>Reserva registrada!</h3>
-      <p class="modal-sub">Obrigada por ajudar a Minnie! Seus números foram <strong>reservados</strong> e aguardam a confirmação do pagamento.</p>
-      <div id="reserva-ok-resumo" class="resumo-sel"></div>
-      <p class="nota">Realize o pagamento via Pix e aguarde a confirmação da administradora.</p>
-      <button class="btn btn-primary btn-block" data-fechar="modal-reserva-ok">Fechar</button>
+  <!-- Modal: Minha reserva (confirmação + Pix + acompanhamento) -->
+  <div class="modal-overlay oculto" id="modal-minha-reserva">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mr-titulo">
+      <button class="modal-x" data-fechar="modal-minha-reserva" aria-label="Fechar">✕</button>
+      <h3 id="mr-titulo">Minha reserva</h3>
+
+      <div class="mr-cabecalho">
+        <div class="part-nome" id="mr-nome"></div>
+        <span id="mr-status" class="badge badge-aguardando"></span>
+      </div>
+
+      <div class="resumo-sel">
+        <span id="mr-numeros" class="chips"></span>
+        <span class="resumo-total"><span id="mr-qtd">0</span> número(s) · <strong id="mr-total">R$ 0,00</strong></span>
+      </div>
+
+      <div class="mr-codigo-box">
+        <span>Código da reserva</span>
+        <div class="mr-codigo-linha">
+          <strong id="mr-codigo">—</strong>
+          <button type="button" id="mr-copiar-codigo" class="btn btn-sec btn-sm">Copiar</button>
+        </div>
+        <p class="nota">Guarde este código com o seu WhatsApp para consultar a reserva em outro aparelho.</p>
+      </div>
+
+      <div class="pix-box">
+        <h4>Pagamento via Pix</h4>
+        <p id="mr-pix-sem" class="nota oculto">As instruções de pagamento serão informadas pela administradora.</p>
+        <div id="mr-pix-dados">
+          <img id="mr-pix-qr" class="pix-qr oculto" alt="QR Code Pix" />
+          <p class="pix-linha"><strong>Chave:</strong> <span id="mr-pix-chave"></span></p>
+          <p class="pix-linha"><strong>Titular:</strong> <span id="mr-pix-titular"></span></p>
+          <div id="mr-pix-cec-box" class="oculto">
+            <label>Pix Copia e Cola
+              <textarea id="mr-pix-cec" readonly rows="3"></textarea>
+            </label>
+          </div>
+        </div>
+
+        <div id="mr-acoes-pix" class="mr-acoes-pix">
+          <button type="button" id="mr-copiar-pix" class="btn btn-primary btn-block">Copiar código Pix</button>
+          <button type="button" id="mr-ja-copiei" class="btn btn-sec btn-block">Já copiei o Pix</button>
+        </div>
+
+        <p id="mr-aviso-copia" class="ok oculto">Pix informado! Seu número está identificado (em azul) e aguardando a confirmação do pagamento. Copiar o Pix <strong>não confirma</strong> o pagamento — a administradora confirma após receber.</p>
+        <p id="mr-aviso-pago" class="ok oculto">Pagamento confirmado pela administradora. Obrigada por ajudar a Minnie! 💗</p>
+
+        <a id="mr-whatsapp" class="btn btn-whats btn-block oculto" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" width="20" height="20" style="vertical-align:-4px;margin-right:.4rem">
+            <path d="M12.04 2c-5.46 0-9.9 4.44-9.9 9.9 0 1.75.46 3.45 1.32 4.95L2 22l5.3-1.39a9.9 9.9 0 0 0 4.74 1.2h.01c5.46 0 9.9-4.44 9.9-9.9 0-2.64-1.03-5.13-2.9-7A9.82 9.82 0 0 0 12.04 2zm0 1.8c2.17 0 4.2.85 5.74 2.38a8.08 8.08 0 0 1 2.38 5.72c0 4.48-3.65 8.12-8.12 8.12-1.5 0-2.97-.4-4.25-1.17l-.3-.18-3.15.83.84-3.07-.2-.32a8.07 8.07 0 0 1-1.24-4.31c0-4.48 3.64-8.13 8.1-8.13zm4.68 10.3c-.26-.13-1.51-.75-1.74-.83-.23-.09-.4-.13-.57.13-.17.26-.65.83-.8 1-.14.17-.29.19-.55.06-.26-.13-1.08-.4-2.06-1.27-.76-.68-1.28-1.52-1.43-1.78-.15-.26-.02-.4.11-.53.12-.12.26-.3.39-.46.13-.15.17-.26.26-.43.09-.17.04-.32-.02-.45-.06-.13-.57-1.38-.78-1.89-.21-.5-.42-.43-.57-.44l-.49-.01c-.17 0-.44.06-.68.32-.23.26-.89.87-.89 2.12s.91 2.46 1.04 2.63c.13.17 1.79 2.74 4.34 3.84.61.26 1.08.42 1.45.54.61.19 1.16.16 1.6.1.49-.08 1.51-.62 1.72-1.21.21-.6.21-1.1.15-1.21-.06-.11-.23-.17-.49-.3z"/>
+          </svg>
+          Enviar comprovante pelo WhatsApp
+        </a>
+      </div>
+
+      <div class="mr-rodape">
+        <button type="button" id="mr-atualizar" class="btn btn-sec btn-sm">Atualizar status</button>
+        <button type="button" id="mr-consultar-outra" class="btn btn-sec btn-sm">Consultar outra reserva</button>
+        <button type="button" class="btn btn-sec btn-sm" data-fechar="modal-minha-reserva">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Consultar minha reserva (WhatsApp + código) -->
+  <div class="modal-overlay oculto" id="modal-consultar">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="consultar-titulo">
+      <button class="modal-x" data-fechar="modal-consultar" aria-label="Fechar">✕</button>
+      <h3 id="consultar-titulo">Consultar minha reserva</h3>
+      <p class="modal-sub">Informe o WhatsApp usado na reserva e o código que você recebeu ao reservar.</p>
+      <form id="form-consultar">
+        <label>Telefone / WhatsApp
+          <input type="tel" id="consultar-telefone" required maxlength="40" placeholder="(00) 00000-0000" autocomplete="tel" />
+        </label>
+        <label>Código da reserva
+          <input type="text" id="consultar-codigo" required maxlength="32" placeholder="Ex.: ABCD2345" autocomplete="off" />
+        </label>
+        <div id="consultar-erro" class="erro oculto"></div>
+        <button type="submit" class="btn btn-primary btn-block">Consultar</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Chave Pix (público, acesso rápido via botão flutuante) -->
+  <div class="modal-overlay oculto" id="modal-pix">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="pix-pub-titulo">
+      <button class="modal-x" data-fechar="modal-pix" aria-label="Fechar">✕</button>
+      <h3 id="pix-pub-titulo">Pagamento via Pix</h3>
+      <p class="modal-sub">Copie a chave ou o código "copia e cola" para ajudar a Minnie. 💗</p>
+
+      <p id="pix-pub-sem-dados" class="nota oculto">As instruções de pagamento serão informadas pela administradora.</p>
+
+      <div id="pix-pub-dados">
+        <div class="pix-campo">
+          <span class="pix-campo-rotulo">Chave Pix</span>
+          <div class="pix-campo-valor">
+            <span id="pix-pub-chave">—</span>
+            <button type="button" id="btn-copiar-chave" class="btn btn-sec btn-sm">Copiar</button>
+          </div>
+          <p class="pix-campo-titular">Titular: <strong id="pix-pub-titular">—</strong></p>
+        </div>
+
+        <div class="pix-campo" id="pix-pub-cec-box">
+          <span class="pix-campo-rotulo">Pix Copia e Cola</span>
+          <textarea id="pix-pub-cec" readonly rows="3"></textarea>
+          <button type="button" id="btn-copiar-cec" class="btn btn-primary btn-block">Copiar código Pix</button>
+        </div>
+      </div>
+
+      <img class="pix-agradece" src="/img/Cachorrinho Agradece com Carinho.png" alt="Obrigada por me ajudar!" />
     </div>
   </div>
 
@@ -245,6 +358,7 @@
   <div class="modal-overlay oculto" id="modal-admin">
     <div class="painel" role="dialog" aria-modal="true" aria-label="Painel administrativo">
       <header class="painel-top">
+        <button id="btn-voltar-resumo" class="btn-voltar oculto" aria-label="Voltar ao Resumo">‹ Voltar</button>
         <h3>Painel · Rifa da Minnie</h3>
         <div class="painel-top-acoes">
           <button id="btn-logout" class="btn btn-sec btn-sm">Sair</button>
@@ -333,6 +447,10 @@
               <label>QR Code (URL da imagem) <input type="text" id="cfg-pix-qrcode" /></label>
               <label>Pix Copia e Cola <textarea id="cfg-pix-cec" rows="3"></textarea></label>
             </fieldset>
+            <label>WhatsApp para envio do comprovante (com DDD)
+              <input type="tel" id="cfg-whatsapp" placeholder="(62) 99999-9999" />
+            </label>
+            <p class="nota">Aparece como um botão "Enviar comprovante pelo WhatsApp" na tela da reserva do participante. Deixe em branco para ocultar.</p>
             <div id="cfg-msg" class="ok oculto"></div>
             <button type="submit" class="btn btn-primary btn-block">Salvar configurações</button>
           </form>

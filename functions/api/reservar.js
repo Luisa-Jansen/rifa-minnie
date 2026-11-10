@@ -6,7 +6,7 @@
 
    A atribuição é atômica: se qualquer número já tiver sido pego, a
    solicitação inteira é recusada e nada é reservado. */
-import { json, bad, readBody, str, parseNumeros, valorNumero, atribuirNumeros } from "./_shared.js";
+import { json, bad, readBody, str, parseNumeros, valorNumero, atribuirNumeros, reservaDetalhe } from "./_shared.js";
 
 export async function onRequestPost({ request, env }) {
   const b = await readBody(request);
@@ -38,13 +38,20 @@ export async function onRequestPost({ request, env }) {
        VALUES ('publico', 'reserva_publica', ?, ?)`
     ).bind(nome, `Reserva de ${numeros.length} número(s): ${numeros.join(", ")}`).run();
 
+    // Detalhe completo (números com status + Pix) para a tela de confirmação,
+    // sem precisar de uma segunda requisição.
+    const p = await env.DB.prepare("SELECT * FROM participantes WHERE id=?").bind(r.id).first();
+    const detalhe = await reservaDetalhe(env, p);
+
     return json({
       ok: true,
       id: r.id,
+      codigo: r.codigo,
       nome,
       numeros,
       quantidade: numeros.length,
       valor_total,
+      reserva: detalhe,
     }, 201);
   } catch (e) {
     return bad("Falha ao registrar a reserva: " + e, 500);

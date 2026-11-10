@@ -12,6 +12,33 @@ const selPub = new Set();   // números selecionados na grade pública
 const selCad = new Set();   // números selecionados no cadastro admin
 let PARTICIPANTES = [];      // cache da listagem admin
 let pollId = null;
+let MINHA = null;            // detalhe da reserva atualmente aberta (tela "Minha reserva")
+
+/* WhatsApp padrão para envio do comprovante (Luisa, voluntária que dá baixa
+   manual). Serve de fallback caso a administradora não tenha preenchido o campo
+   em Configurações — o valor do painel, se existir, sempre tem prioridade. */
+const WHATS_COMPROVANTE_PADRAO = "(62) 98431-6390";
+
+/* ---------- Reservas salvas no navegador ----------
+   Guardamos só o necessário para reabrir a reserva sem redigitar: telefone +
+   código (segredo) + números. A verdade mora SEMPRE no banco; isto é só um
+   atalho de conveniência para o mesmo dispositivo. */
+const LS_RESERVAS = "rifaMinnieReservas";
+
+function lerReservasLocais() {
+  try { return JSON.parse(localStorage.getItem(LS_RESERVAS) || "[]"); }
+  catch { return []; }
+}
+function salvarReservaLocal({ id, telefone, codigo, numeros, nome }) {
+  if (!codigo || !telefone) return;
+  const lista = lerReservasLocais().filter((r) => r.id !== id);
+  lista.push({ id, telefone, codigo, nome: nome || "", numeros: numeros || [] });
+  try { localStorage.setItem(LS_RESERVAS, JSON.stringify(lista)); } catch { /* ignore */ }
+}
+function reservaLocalDoNumero(numero) {
+  return lerReservasLocais().find((r) => (r.numeros || []).includes(numero)) || null;
+}
+function temReservasLocais() { return lerReservasLocais().length > 0; }
 
 /* ---------- Helpers ---------- */
 const $ = (sel, ctx = document) => ctx.querySelector(sel);
@@ -19,6 +46,17 @@ const $$ = (sel, ctx = document) => [...ctx.querySelectorAll(sel)];
 const pad2 = (n) => String(n).padStart(2, "0");
 const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const numerosFmt = (arr) => arr.map(pad2).join(", ");
+/* Formata uma data/hora vinda do D1 (UTC, "AAAA-MM-DD HH:MM:SS") para
+   o padrão brasileiro no fuso de Brasília. Devolve "" se vazio/ inválido. */
+const dataHoraBR = (v) => {
+  if (!v) return "";
+  const d = new Date(String(v).replace(" ", "T") + "Z");
+  if (isNaN(d)) return "";
+  const opts = { timeZone: "America/Sao_Paulo" };
+  const data = d.toLocaleDateString("pt-BR", { ...opts, day: "2-digit", month: "2-digit", year: "numeric" });
+  const hora = d.toLocaleTimeString("pt-BR", { ...opts, hour: "2-digit", minute: "2-digit", hour12: false });
+  return `${data} ${hora}`;
+};
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 function toast(msg) {
@@ -68,6 +106,7 @@ function renderLanding() {
   $("#premio-descricao").textContent = CFG.premio_descricao || "";
   $("#info-valor").textContent = brl(VALOR);
   $("#info-total").textContent = CFG.total_numeros || "100";
+  atualizarBotaoPix();
 
   // Imagens do prêmio
   const box = $("#premio-imagens");
@@ -100,8 +139,13 @@ function renderGrade() {
     if (n.status === "disponivel") {
       b.addEventListener("click", () => toggleSelPub(n.numero));
     } else {
-      b.disabled = true;
-      b.title = n.status === "pago" ? "Número já pago" : "Número reservado";
+      // Números ocupados continuam não-selecionáveis, mas agora são clicáveis
+      // para o dono reabrir a própria reserva (com verificação).
+      b.classList.add("ocupado");
+      b.title = n.status === "pago" ? "Número pago — clique para consultar sua reserva"
+        : n.status === "pix_copiado" ? "Pix informado — clique para consultar sua reserva"
+        : "Número reservado — clique para consultar sua reserva";
+      b.addEventListener("click", () => abrirReservaDoNumero(n.numero));
     }
     cont.appendChild(b);
   }
@@ -120,12 +164,15 @@ function renderSelecao() {
   $("#sel-numeros").textContent = qtd ? numerosFmt(arr) : "";
   $("#sel-total").textContent = brl(qtd * VALOR);
   $("#selecao-bar").classList.toggle("oculto", qtd === 0);
+  document.body.classList.toggle("com-selecao", qtd > 0);
 }
 
 function renderStats(s) {
   if (!s) return;
   $("#st-pagos").textContent = s.pagos;
-  $("#st-reservados").textContent = s.reservados;
+  // "Reservados" no público reúne tudo que ainda não foi confirmado
+  // (reservado + Pix informado), para os contadores somarem o total.
+  $("#st-reservados").textContent = (s.reservados || 0) + (s.pix_copiado || 0);
   $("#st-disponiveis").textContent = s.disponiveis;
   $("#st-arrecadado").textContent = brl(s.arrecadado);
   const pct = s.total ? Math.round((s.pagos / s.total) * 100) : 0;
@@ -162,6 +209,25 @@ function renderPix() {
   $("#pix-cec-box").classList.toggle("oculto", !temCec);
 }
 
+/* ---------- Pop-up público da chave Pix (botão flutuante) ---------- */
+function atualizarBotaoPix() {
+  // Só mostra o botão flutuante se houver chave ou código copia-e-cola cadastrado.
+  const temAlgo = !!(CFG.pix_chave || CFG.pix_copiaecola);
+  $("#btn-pix-flutuante").classList.toggle("oculto", !temAlgo);
+}
+
+function abrirPixPublico() {
+  const temChave = !!CFG.pix_chave;
+  const temCec = !!CFG.pix_copiaecola;
+  $("#pix-pub-sem-dados").classList.toggle("oculto", temChave || temCec);
+  $("#pix-pub-dados").classList.toggle("oculto", !(temChave || temCec));
+  $("#pix-pub-chave").textContent = CFG.pix_chave || "—";
+  $("#pix-pub-titular").textContent = CFG.pix_titular || "—";
+  $("#pix-pub-cec").value = CFG.pix_copiaecola || "";
+  $("#pix-pub-cec-box").classList.toggle("oculto", !temCec);
+  abrir("modal-pix");
+}
+
 async function enviarReserva(e) {
   e.preventDefault();
   const nome = $("#reserva-nome").value.trim();
@@ -172,11 +238,10 @@ async function enviarReserva(e) {
   try {
     const r = await API.reservar({ nome, telefone, numeros });
     fechar("modal-reserva");
-    // Resumo de sucesso
-    $("#reserva-ok-resumo").innerHTML =
-      `<span class="chips">${r.numeros.map((n) => `<span class="chip">${pad2(n)}</span>`).join("")}</span>` +
-      `<span class="resumo-total">${r.quantidade} número(s) · <strong>${brl(r.valor_total)}</strong></span>`;
-    abrir("modal-reserva-ok");
+    // Abre a tela "Minha reserva" com confirmação + Pix + código, sem perder
+    // nada. A reserva fica salva no navegador para reabrir depois.
+    renderMinhaReserva(r.reserva, { novo: true });
+    abrir("modal-minha-reserva");
     selPub.clear();
     renderSelecao();
     await carregarGrade();
@@ -185,6 +250,145 @@ async function enviarReserva(e) {
     errBox.classList.remove("oculto");
     if (err.status === 409) await carregarGrade();
   }
+}
+
+/* ---------- Minha reserva (consulta / acompanhamento) ---------- */
+
+function statusReserva(r) {
+  if (r.status === "pago") return { txt: "Pagamento confirmado ✓", badge: "pago" };
+  if (r.status === "cancelado") return { txt: "Reserva cancelada", badge: "cancelado" };
+  if (r.pix_copiado_at) return { txt: "Pix informado — aguardando confirmação", badge: "pix" };
+  return { txt: "Reservado — aguardando pagamento", badge: "aguardando" };
+}
+
+function pixParaCopiar(pix) { return (pix && (pix.copiaecola || pix.chave)) || ""; }
+
+/* Monta o link de WhatsApp para a pessoa enviar o comprovante direto, já com
+   uma mensagem pronta (código + números). Vazio se não houver número configurado. */
+function linkWhatsComprovante(reserva) {
+  const digitos = String(CFG.whatsapp_comprovante || WHATS_COMPROVANTE_PADRAO).replace(/\D+/g, "");
+  if (!digitos) return "";
+  // Garante o DDI 55 quando vier só com DDD + número (10 ou 11 dígitos).
+  const fone = digitos.length <= 11 ? "55" + digitos : digitos;
+  const nums = (reserva.numeros || []).map((n) => pad2(n.numero)).join(", ");
+  const msg =
+    `Olá! Fiz o pagamento da Rifa Solidária da Minnie.\n` +
+    `Código da reserva: ${reserva.codigo || "—"}\n` +
+    `Número(s): ${nums || "—"}\n\n` +
+    `Segue o comprovante do pagamento. 💗`;
+  return `https://wa.me/${fone}?text=${encodeURIComponent(msg)}`;
+}
+
+function renderMinhaReserva(reserva, { novo = false } = {}) {
+  MINHA = reserva;
+  salvarReservaLocal({
+    id: reserva.id, telefone: reserva.telefone, codigo: reserva.codigo,
+    numeros: (reserva.numeros || []).map((n) => n.numero), nome: reserva.nome,
+  });
+
+  const info = statusReserva(reserva);
+  $("#mr-titulo").textContent = novo ? "Reserva realizada com sucesso!" : "Minha reserva";
+  $("#mr-nome").textContent = reserva.nome;
+  const badge = $("#mr-status");
+  badge.className = `badge badge-${info.badge}`;
+  badge.textContent = info.txt;
+
+  $("#mr-numeros").innerHTML = (reserva.numeros || [])
+    .map((n) => `<span class="chip chip-${n.status}">${pad2(n.numero)}</span>`).join("");
+  $("#mr-qtd").textContent = (reserva.numeros || []).length;
+  $("#mr-total").textContent = brl(reserva.valor_total);
+  $("#mr-codigo").textContent = reserva.codigo || "—";
+
+  // Pix
+  const pix = reserva.pix || {};
+  const temChave = !!pix.chave, temQr = !!pix.qrcode, temCec = !!pix.copiaecola;
+  const temPix = temChave || temQr || temCec;
+  $("#mr-pix-sem").classList.toggle("oculto", temPix);
+  $("#mr-pix-dados").classList.toggle("oculto", !temPix);
+  const qr = $("#mr-pix-qr");
+  if (temQr) { qr.src = pix.qrcode; qr.classList.remove("oculto"); } else qr.classList.add("oculto");
+  $("#mr-pix-chave").textContent = pix.chave || "—";
+  $("#mr-pix-titular").textContent = pix.titular || "—";
+  $("#mr-pix-cec-box").classList.toggle("oculto", !temCec);
+  $("#mr-pix-cec").value = pix.copiaecola || "";
+
+  // Ações de Pix só enquanto estiver aguardando pagamento.
+  const aguardando = reserva.status === "aguardando";
+  $("#mr-acoes-pix").classList.toggle("oculto", !(aguardando && temPix));
+  // Avisos de estado
+  $("#mr-aviso-copia").classList.toggle("oculto", !(reserva.pix_copiado_at && reserva.status !== "pago"));
+  $("#mr-aviso-pago").classList.toggle("oculto", reserva.status !== "pago");
+
+  // Botão "Enviar comprovante pelo WhatsApp" (some se não houver número configurado
+  // ou se a reserva estiver cancelada).
+  const wa = $("#mr-whatsapp");
+  const waLink = reserva.status !== "cancelado" ? linkWhatsComprovante(reserva) : "";
+  if (waLink) { wa.href = waLink; wa.classList.remove("oculto"); }
+  else { wa.classList.add("oculto"); wa.removeAttribute("href"); }
+}
+
+async function marcarPixCopiado({ copiar: fazerCopia } = {}) {
+  if (!MINHA) return;
+  if (fazerCopia) {
+    const ok = await copiar(pixParaCopiar(MINHA.pix));
+    if (!ok) { toast("Não foi possível copiar. Copie a chave manualmente."); }
+  }
+  try {
+    const { reserva } = await API.pixCopiado({ telefone: MINHA.telefone, codigo: MINHA.codigo });
+    renderMinhaReserva(reserva);
+    toast(fazerCopia ? "Chave Pix copiada com sucesso!" : "Tudo certo! Pix informado.");
+    await carregarGrade();   // o número muda de cor na grade pública
+  } catch (e) { toast(e.message); }
+}
+
+async function atualizarMinhaReserva() {
+  if (!MINHA) return;
+  try {
+    const { reserva } = await API.consultarReserva({ telefone: MINHA.telefone, codigo: MINHA.codigo });
+    renderMinhaReserva(reserva);
+    toast("Status atualizado.");
+  } catch (e) { toast(e.message); }
+}
+
+/* ---------- Consultar reserva (por WhatsApp + código) ---------- */
+
+function abrirConsultar(prefillTel) {
+  $("#form-consultar").reset();
+  if (prefillTel) $("#consultar-telefone").value = prefillTel;
+  $("#consultar-erro").classList.add("oculto");
+  abrir("modal-consultar");
+}
+
+async function enviarConsultar(e) {
+  e.preventDefault();
+  const telefone = $("#consultar-telefone").value.trim();
+  const codigo = $("#consultar-codigo").value.trim();
+  const err = $("#consultar-erro");
+  err.classList.add("oculto");
+  try {
+    const { reserva } = await API.consultarReserva({ telefone, codigo });
+    fechar("modal-consultar");
+    renderMinhaReserva(reserva);
+    abrir("modal-minha-reserva");
+  } catch (ex) {
+    err.textContent = ex.message;
+    err.classList.remove("oculto");
+  }
+}
+
+/* Clique num número ocupado: se este dispositivo tem a reserva dele, abre direto;
+   senão, pede WhatsApp + código (sem revelar dados de terceiros). */
+async function abrirReservaDoNumero(numero) {
+  const local = reservaLocalDoNumero(numero);
+  if (local) {
+    try {
+      const { reserva } = await API.consultarReserva({ telefone: local.telefone, codigo: local.codigo });
+      renderMinhaReserva(reserva);
+      abrir("modal-minha-reserva");
+      return;
+    } catch { /* código inválido/alterado: cai para o formulário */ }
+  }
+  abrirConsultar();
 }
 
 /* ============================================================
@@ -230,6 +434,8 @@ function abrirPainel() {
 function trocarAba(aba) {
   $$(".aba").forEach((b) => b.classList.toggle("ativa", b.dataset.aba === aba));
   $$(".aba-conteudo").forEach((s) => s.classList.toggle("ativa", s.dataset.painel === aba));
+  const btnVoltar = $("#btn-voltar-resumo");
+  if (btnVoltar) btnVoltar.classList.toggle("oculto", aba === "dashboard");
   if (aba === "dashboard") carregarDashboard();
   if (aba === "cadastrar") renderCadGrade();
   if (aba === "participantes") carregarParticipantes();
@@ -243,9 +449,10 @@ async function carregarDashboard() {
     const { stats } = await API.dashboard();
     const cards = [
       ["Total", stats.total], ["Disponíveis", stats.disponiveis],
-      ["Reservados", stats.reservados], ["Pagos", stats.pagos],
-      ["Participantes", stats.participantes], ["Recebido", brl(stats.arrecadado)],
-      ["Pendente", brl(stats.pendente)], ["Valor/número", brl(stats.valor_numero)],
+      ["Reservados", stats.reservados], ["Pix informado", stats.pix_copiado ?? 0],
+      ["Pagos", stats.pagos], ["Participantes", stats.participantes],
+      ["Recebido", brl(stats.arrecadado)], ["Pendente", brl(stats.pendente)],
+      ["Valor/número", brl(stats.valor_numero)],
     ];
     $("#dash-grid").innerHTML = cards.map(([l, v]) =>
       `<div class="dash-card"><strong>${v}</strong><span>${l}</span></div>`).join("");
@@ -333,12 +540,27 @@ function renderParticipantes() {
         ? `<button class="btn btn-sec btn-sm" data-acao="pago" data-id="${p.id}">Confirmar pagamento</button>`
         : `<button class="btn btn-primary btn-sm" data-acao="pago" data-id="${p.id}">Confirmar pagamento</button>
            <button class="btn btn-sec btn-sm" data-acao="cancelar" data-id="${p.id}">Cancelar</button>`;
+    const pixBadge = (p.pix_copiado_at && st === "aguardando")
+      ? `<span class="badge badge-pix">Pix informado</span>` : "";
+    const codigoLinha = p.codigo
+      ? `<div class="part-codigo">Código: <strong>${esc(p.codigo)}</strong></div>` : "";
+    const reservadoEm = dataHoraBR(p.created_at);
+    const pixEm = dataHoraBR(p.pix_copiado_at);
+    const pagoEm = dataHoraBR(p.paid_at);
+    const datasLinha = [
+      reservadoEm ? `Reservado em <strong>${esc(reservadoEm)}</strong>` : "",
+      (pixEm && st === "aguardando") ? `Pix informado em <strong>${esc(pixEm)}</strong>` : "",
+      (pagoEm && st === "pago") ? `Pago em <strong>${esc(pagoEm)}</strong>` : "",
+    ].filter(Boolean).join(" · ");
+    const datasBloco = datasLinha ? `<div class="part-datas">${datasLinha}</div>` : "";
     return `<div class="part-card">
       <div class="part-head">
         <div><div class="part-nome">${esc(p.nome)}</div><div class="part-tel">${esc(p.telefone)}</div></div>
-        <span class="badge badge-${st}">${st}</span>
+        <div class="part-badges"><span class="badge badge-${st}">${st}</span>${pixBadge}</div>
       </div>
       <div class="part-nums"><strong>${(p.numeros || []).length}</strong> número(s): ${esc(nums)} · <strong>${brl(p.valor_total)}</strong></div>
+      ${datasBloco}
+      ${codigoLinha}
       <div class="part-acoes">
         ${acoesPag}
         <button class="btn btn-perigo btn-sm" data-acao="liberar" data-id="${p.id}">Liberar nº</button>
@@ -419,7 +641,7 @@ async function carregarHistorico() {
       return `<div class="hist-item">
         <div><span class="hist-acao">${esc(h.acao)}</span> — ${partes.join(" · ")}</div>
         ${h.motivo ? `<div>${esc(h.motivo)}</div>` : ""}
-        <div class="hist-data">${esc(h.created_at)} · ${esc(h.usuario)}</div>
+        <div class="hist-data">${esc(dataHoraBR(h.created_at) || h.created_at)} · ${esc(h.usuario)}</div>
       </div>`;
     }).join("");
   } catch { toast("Erro ao carregar histórico."); }
@@ -439,6 +661,7 @@ async function carregarConfigAdmin() {
     $("#cfg-pix-titular").value = config.pix_titular || "";
     $("#cfg-pix-qrcode").value = config.pix_qrcode || "";
     $("#cfg-pix-cec").value = config.pix_copiaecola || "";
+    $("#cfg-whatsapp").value = config.whatsapp_comprovante || "";
   } catch { toast("Erro ao carregar configurações."); }
 }
 
@@ -455,6 +678,7 @@ async function salvarConfig(e) {
     pix_titular: $("#cfg-pix-titular").value,
     pix_qrcode: $("#cfg-pix-qrcode").value,
     pix_copiaecola: $("#cfg-pix-cec").value,
+    whatsapp_comprovante: $("#cfg-whatsapp").value,
   };
   const msg = $("#cfg-msg");
   try {
@@ -594,11 +818,35 @@ function ligarEventos() {
     toast(ok ? "Código Pix copiado!" : "Não foi possível copiar.");
   });
 
+  // Consultar / Minha reserva
+  $("#btn-consultar").addEventListener("click", () => abrirConsultar());
+  $("#form-consultar").addEventListener("submit", enviarConsultar);
+  $("#mr-copiar-pix").addEventListener("click", () => marcarPixCopiado({ copiar: true }));
+  $("#mr-ja-copiei").addEventListener("click", () => marcarPixCopiado({ copiar: false }));
+  $("#mr-atualizar").addEventListener("click", atualizarMinhaReserva);
+  $("#mr-consultar-outra").addEventListener("click", () => abrirConsultar());
+  $("#mr-copiar-codigo").addEventListener("click", async () => {
+    const ok = await copiar(MINHA?.codigo || "");
+    toast(ok ? "Código da reserva copiado!" : "Não foi possível copiar.");
+  });
+
+  // Pop-up público da chave Pix (botão flutuante)
+  $("#btn-pix-flutuante").addEventListener("click", abrirPixPublico);
+  $("#btn-copiar-chave").addEventListener("click", async () => {
+    const ok = await copiar(CFG.pix_chave || "");
+    toast(ok ? "Chave Pix copiada!" : "Não foi possível copiar.");
+  });
+  $("#btn-copiar-cec").addEventListener("click", async () => {
+    const ok = await copiar(CFG.pix_copiaecola || "");
+    toast(ok ? "Código Pix copiado!" : "Não foi possível copiar.");
+  });
+
   // Admin — acesso
   $("#btn-area-admin").addEventListener("click", abrirAreaAdmin);
   $("#form-login").addEventListener("submit", fazerLogin);
   $("#btn-logout").addEventListener("click", logout);
   $$(".aba").forEach((b) => b.addEventListener("click", () => trocarAba(b.dataset.aba)));
+  $("#btn-voltar-resumo").addEventListener("click", () => trocarAba("dashboard"));
 
   // Admin — cadastro, participantes, config, liberar
   $("#form-cadastro").addEventListener("submit", enviarCadastro);

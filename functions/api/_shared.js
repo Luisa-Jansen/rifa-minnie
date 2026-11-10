@@ -45,6 +45,63 @@ export function parseNumeros(input, total = 100) {
 /* Formata um número como "01", "07", "100". */
 export const pad2 = (n) => String(n).padStart(2, "0");
 
+/* Mantém apenas os dígitos de um telefone, para comparar reservas
+   independentemente da formatação ((00) 0 0000-0000, +55, etc.). */
+export const normalizarTel = (v) => String(v ?? "").replace(/\D+/g, "");
+
+/* Gera um código de reserva legível (sem caracteres ambíguos 0/O/1/I/L).
+   É o "segredo" que permite ao participante reabrir a própria reserva. */
+export function gerarCodigo(len = 8) {
+  const alfabeto = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(len));
+  let s = "";
+  for (let i = 0; i < len; i++) s += alfabeto[bytes[i] % alfabeto.length];
+  return s;
+}
+
+/* Localiza uma reserva pela posse do código + telefone (ambos obrigatórios).
+   O código é um segredo aleatório; o telefone é comparado só pelos dígitos.
+   Retorna a linha do participante (inclui status 'cancelado') ou null. */
+export async function buscarReservaPorCodigo(env, telefone, codigo) {
+  const cod = str(codigo, 32);
+  const tel = normalizarTel(telefone);
+  if (!cod || !tel) return null;
+  const p = await env.DB.prepare(
+    "SELECT * FROM participantes WHERE codigo = ? COLLATE NOCASE LIMIT 1"
+  ).bind(cod).first();
+  if (!p) return null;
+  if (normalizarTel(p.telefone) !== tel) return null;   // posse do número confirmada
+  return p;
+}
+
+/* Monta o detalhe público de uma reserva (dados do próprio participante,
+   já autenticado pela posse do código) + instruções de Pix da campanha.
+   NÃO expõe dados de terceiros. */
+export async function reservaDetalhe(env, participante) {
+  const { results } = await env.DB.prepare(
+    "SELECT numero, status FROM numeros WHERE participante_id=? ORDER BY numero"
+  ).bind(participante.id).all();
+  const cfg = await lerConfig(env);
+  return {
+    id: participante.id,
+    nome: participante.nome,
+    telefone: participante.telefone,
+    codigo: participante.codigo,
+    status: participante.status,                       // aguardando | pago | cancelado
+    valor_total: participante.valor_total,
+    created_at: participante.created_at,
+    pix_copiado_at: participante.pix_copiado_at || null,
+    paid_at: participante.paid_at || null,
+    numeros: (results || []).map((r) => ({ numero: r.numero, status: r.status })),
+    pix: {
+      chave: cfg.pix_chave || "",
+      titular: cfg.pix_titular || "",
+      copiaecola: cfg.pix_copiaecola || "",
+      qrcode: cfg.pix_qrcode || "",
+    },
+  };
+}
+
 /* Lê todas as configurações como objeto { chave: valor }. */
 export async function lerConfig(env) {
   const { results } = await env.DB.prepare("SELECT chave, valor FROM config").all();
@@ -65,10 +122,11 @@ export async function computeStats(env) {
   const valor = await valorNumero(env);
   const row = await env.DB.prepare(
     `SELECT
-       SUM(status='disponivel') AS disponiveis,
-       SUM(status='reservado')  AS reservados,
-       SUM(status='pago')       AS pagos,
-       COUNT(*)                 AS total
+       SUM(status='disponivel')  AS disponiveis,
+       SUM(status='reservado')   AS reservados,
+       SUM(status='pix_copiado') AS pix_copiado,
+       SUM(status='pago')        AS pagos,
+       COUNT(*)                  AS total
      FROM numeros`
   ).first();
   const p = await env.DB.prepare(
@@ -76,17 +134,21 @@ export async function computeStats(env) {
   ).first();
   const disponiveis = Number(row?.disponiveis || 0);
   const reservados = Number(row?.reservados || 0);
+  const pix_copiado = Number(row?.pix_copiado || 0);
   const pagos = Number(row?.pagos || 0);
   const total = Number(row?.total || 0);
+  const pendentes = reservados + pix_copiado;   // tudo que ainda não foi confirmado
   return {
     total,
     disponiveis,
     reservados,
+    pix_copiado,
     pagos,
+    pendentes,
     participantes: Number(p?.n || 0),
     valor_numero: valor,
-    arrecadado: pagos * valor,       // só pagamentos confirmados
-    pendente: reservados * valor,    // reservas aguardando (não contam como arrecadado)
+    arrecadado: pagos * valor,         // só pagamentos confirmados
+    pendente: pendentes * valor,       // reservas/Pix informado (não contam como arrecadado)
   };
 }
 
@@ -110,11 +172,12 @@ export async function atribuirNumeros(env, participante, numeros) {
   const ocupados = (atuais || []).filter((r) => r.status !== "disponivel").map((r) => r.numero);
   if (ocupados.length) return { ok: false, conflito: ocupados };
 
-  // Cria o participante.
+  // Cria o participante (com código de acesso para consulta posterior).
+  const codigo = gerarCodigo();
   const ins = await env.DB.prepare(
-    `INSERT INTO participantes (nome, telefone, status, valor_total, origem, paid_at)
-     VALUES (?,?,?,?,?, ${status === "pago" ? agora : "NULL"})`
-  ).bind(nome, telefone, status, valor_total, origem).run();
+    `INSERT INTO participantes (nome, telefone, status, valor_total, origem, codigo, paid_at)
+     VALUES (?,?,?,?,?,?, ${status === "pago" ? agora : "NULL"})`
+  ).bind(nome, telefone, status, valor_total, origem, codigo).run();
   const pid = ins.meta.last_row_id;
 
   // Atribui os números SOMENTE se ainda estiverem disponíveis (trava anti-corrida).
@@ -140,5 +203,5 @@ export async function atribuirNumeros(env, participante, numeros) {
     return { ok: false, conflito: (novos || []).map((r) => r.numero) };
   }
 
-  return { ok: true, id: pid };
+  return { ok: true, id: pid, codigo };
 }

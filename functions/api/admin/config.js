@@ -8,7 +8,7 @@ import { json, bad, readBody, lerConfig } from "../_shared.js";
 const CHAVES_PERMITIDAS = new Set([
   "valor_numero", "premio_titulo", "premio_descricao", "apresentacao",
   "foto_mini", "pix_chave", "pix_titular", "pix_qrcode", "pix_copiaecola",
-  "premio_imagens",
+  "premio_imagens", "whatsapp_comprovante",
 ]);
 
 export async function onRequestGet({ env }) {
