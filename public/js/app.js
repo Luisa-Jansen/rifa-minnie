@@ -70,6 +70,24 @@ function toast(msg) {
 function abrir(id) { $("#" + id).classList.remove("oculto"); }
 function fechar(id) { $("#" + id).classList.add("oculto"); }
 
+/* Compartilhar a campanha: usa o compartilhamento nativo do aparelho quando
+   disponível (celulares) e, como alternativa, abre o WhatsApp com a mensagem
+   pronta. Não depende de nenhuma configuração do painel. */
+async function compartilharCampanha() {
+  const url = location.origin + "/";
+  const texto =
+    "A Minnie precisa de nós! 💗 Ela se agravou, passou por cirurgia de emergência e precisou de duas transfusões de sangue. " +
+    "Participe da rifa solidária (números de R$ 20,00) e ajude a custear o tratamento dela — você ainda concorre a um ensaio fotográfico. " +
+    "Se não puder participar, compartilhe!";
+  if (navigator.share) {
+    try { await navigator.share({ title: "Rifa Solidária da Minnie", text: texto, url }); }
+    catch { /* usuário cancelou ou indisponível — ignora */ }
+    return;
+  }
+  const wa = "https://wa.me/?text=" + encodeURIComponent(texto + " " + url);
+  window.open(wa, "_blank", "noopener");
+}
+
 async function copiar(texto) {
   try {
     await navigator.clipboard.writeText(texto);
@@ -795,6 +813,8 @@ function ligarEventos() {
 
   // Público
   $("#btn-participar").addEventListener("click", abrirReserva);
+  $("#btn-compartilhar")?.addEventListener("click", compartilharCampanha);
+  $("#btn-compartilhar-hero")?.addEventListener("click", compartilharCampanha);
   $("#form-reserva").addEventListener("submit", enviarReserva);
   $("#btn-copiar-pix").addEventListener("click", async () => {
     const ok = await copiar(CFG.pix_copiaecola || "");
