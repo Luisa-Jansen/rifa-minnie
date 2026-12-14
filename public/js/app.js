@@ -124,7 +124,6 @@ function renderLanding() {
   $("#premio-descricao").textContent = CFG.premio_descricao || "";
   $("#info-valor").textContent = brl(VALOR);
   $("#info-total").textContent = CFG.total_numeros || "100";
-  atualizarBotaoPix();
 
   // Imagens do prêmio
   const box = $("#premio-imagens");
@@ -224,13 +223,7 @@ function renderPix() {
   $("#pix-cec-box").classList.toggle("oculto", !temCec);
 }
 
-/* ---------- Pop-up público da chave Pix (botão flutuante) ---------- */
-function atualizarBotaoPix() {
-  // Só mostra o botão flutuante se houver chave ou código copia-e-cola cadastrado.
-  const temAlgo = !!(CFG.pix_chave || CFG.pix_copiaecola);
-  $("#btn-pix-flutuante").classList.toggle("oculto", !temAlgo);
-}
-
+/* ---------- Pop-up público da chave Pix ---------- */
 function abrirPixPublico() {
   const temChave = !!CFG.pix_chave;
   const temCec = !!CFG.pix_copiaecola;
@@ -832,8 +825,7 @@ function ligarEventos() {
     toast(ok ? "Código da reserva copiado!" : "Não foi possível copiar.");
   });
 
-  // Pop-up público da chave Pix (botão flutuante)
-  $("#btn-pix-flutuante").addEventListener("click", abrirPixPublico);
+  // Pop-up público da chave Pix
   $("#btn-copiar-chave").addEventListener("click", async () => {
     const ok = await copiar(CFG.pix_chave || "");
     toast(ok ? "Chave Pix copiada!" : "Não foi possível copiar.");

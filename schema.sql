@@ -104,7 +104,7 @@ INSERT OR IGNORE INTO config (chave, valor) VALUES
  ('total_numeros', '100'),
  ('premio_titulo', 'um ensaio fotográfico!'),
  ('premio_descricao', ''),
- ('apresentacao', 'A Minnie é uma guerreira — e segue precisando de nós. Veja o que mudou desde o início da campanha e por que a nossa corrente de solidariedade precisa ser ainda maior.'),
+ ('apresentacao', 'A Minnie é uma guerreira e segue precisando de nós. Veja o que mudou desde o início da campanha e por que a nossa corrente de solidariedade precisa ser ainda maior.'),
  ('foto_mini', '/img/minnie.jpg'),
  ('pix_chave', 'aadarpagoiania@gmail.com'),
  ('pix_titular', 'AADARPA - Abrigo dos Animais Refugados'),

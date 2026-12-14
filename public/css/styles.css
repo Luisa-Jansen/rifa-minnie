@@ -497,22 +497,6 @@ legend { font-weight: 700; color: var(--rosa-escuro); padding: 0 .4rem; }
   .popup-overlay, .popup-compre { animation: none; }
 }
 
-/* ---------- Botão flutuante "Pagar com Pix" ---------- */
-.pix-fab {
-  position: fixed; right: 1rem; bottom: 1rem; z-index: 90;
-  display: inline-flex; align-items: center; gap: .5rem;
-  background: var(--rosa-escuro); color: #fff; border: none; cursor: pointer;
-  font: inherit; font-weight: 700; border-radius: 999px;
-  padding: .75rem 1.2rem;
-  box-shadow: 0 8px 22px rgba(209, 87, 122, .35);
-  transition: transform .12s ease, filter .15s ease, bottom .25s ease;
-}
-.pix-fab:hover { filter: brightness(1.07); }
-.pix-fab:active { transform: scale(.96); }
-.pix-fab svg { width: 20px; height: 20px; }
-/* Sobe acima da barra de seleção quando ela está visível, para não sobrepor. */
-body.com-selecao .pix-fab { bottom: 5.2rem; }
-
 /* ---------- Campos do modal público de Pix ---------- */
 .pix-campo { margin: 1rem 0; }
 .pix-campo-rotulo {
